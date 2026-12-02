@@ -18,7 +18,7 @@
   *{box-sizing:border-box;margin:0;padding:0;}
   body{font-family:'DM Sans',sans-serif;background:var(--white);color:var(--text);min-height:100vh;max-width:480px;margin:0 auto;}
   .app-header{background:var(--green-dark);color:white;padding:14px 20px 10px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.3);}
-  .app-header .ball{font-size:26px;}.app-header h1{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:1px;line-height:1;}
+  .app-header .ball{height:36px;width:auto;flex-shrink:0;}.app-header h1{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:1px;line-height:1;}
   .app-header p{font-size:11px;opacity:.7;margin-top:2px;}
   .app-header .badge{margin-left:auto;background:var(--yellow);color:var(--dark);font-size:10px;font-weight:800;padding:3px 10px;border-radius:20px;text-transform:uppercase;white-space:nowrap;}
   .btn-rosa{background:none;border:none;color:white;font-size:22px;cursor:pointer;padding:4px;line-height:1;opacity:.85;flex-shrink:0;}
@@ -275,7 +275,7 @@
 </div>
 
 <div class="app-header">
-  <div class="ball">⚽</div>
+  <img class="ball" src="logo.png" alt="Desio Academy">
   <div><h1>Formazioni</h1><p>Calcio 5 – Under 9</p></div>
   <div class="badge" id="badgeMode">Partita</div>
   <button class="btn-rosa" onclick="goTo(0)" title="Torna alla prima pagina">🏠</button>
