@@ -230,6 +230,8 @@
   .risultati-nome{font-size:14px;font-weight:700;}
   .risultati-data{font-size:12px;color:var(--gray);margin-top:1px;}
   .risultati-badge{font-size:15px;white-space:nowrap;}
+  .risultati-badge-wrap{display:flex;align-items:center;gap:8px;}
+  .risultati-punti{font-size:11px;font-weight:800;color:var(--green-dark);background:var(--gray-light);border-radius:8px;padding:2px 7px;white-space:nowrap;}
   .risultati-item .risultato-box{margin:0 14px 12px;padding-top:10px;}
 </style>
 </head>
@@ -1010,8 +1012,14 @@ function renderCapitanoReport(d, target) {
 // Punteggio adottato dalla società per il campionato FIGC di questa categoria:
 // 1 punto sia per la vittoria sia per il pareggio, 0 per la sconfitta. Vale su
 // tutte le partite con un risultato inserito (campionato, amichevoli e tornei),
-// come richiesto.
+// come richiesto. Mostrato partita per partita nell'elenco Risultati (vedi
+// getPartiteRisultati/_ricalcolaRisultato), non come totale aggregato.
 var PUNTI_VITTORIA = 1, PUNTI_PAREGGIO = 1, PUNTI_SCONFITTA = 0;
+function _calcolaPunti(golFatti, golSubiti) {
+  if (golFatti > golSubiti) return PUNTI_VITTORIA;
+  if (golFatti < golSubiti) return PUNTI_SCONFITTA;
+  return PUNTI_PAREGGIO;
+}
 async function getClassificaMarcatori() {
   const { data, error } = await sb.from('partite').select('gol_subiti,marcatori');
   if (error) throw error;
@@ -1023,10 +1031,9 @@ async function getClassificaMarcatori() {
     if (fatti > r.gol_subiti) v++; else if (fatti < r.gol_subiti) p++; else n++;
     marc.forEach(nome => { goals[nome] = (goals[nome]||0) + 1; });
   });
-  var punti = v*PUNTI_VITTORIA + n*PUNTI_PAREGGIO + p*PUNTI_SCONFITTA;
   var classifica = Object.keys(goals).map(nome => ({ nome, gol: goals[nome] }))
     .sort((a,b) => b.gol - a.gol || a.nome.localeCompare(b.nome));
-  return { classifica, partiteConRisultato: rows.length, v, n, p, gf, gs, punti };
+  return { classifica, partiteConRisultato: rows.length, v, n, p, gf, gs };
 }
 function renderClassificaMarcatori(d, target) {
   if (!d.partiteConRisultato) {
@@ -1034,8 +1041,7 @@ function renderClassificaMarcatori(d, target) {
     return;
   }
   var html = '<div class="report-info">'+d.partiteConRisultato+' partit'+(d.partiteConRisultato===1?'a':'e')+' con risultato · '
-    + '<b style="color:#1a8a2e">'+d.v+'V</b> <b style="color:#8a958d">'+d.n+'N</b> <b style="color:#d63030">'+d.p+'P</b> · gol '+d.gf+'–'+d.gs+'<br>'
-    + '🏆 Punti: <b style="color:var(--green-dark);font-size:15px;">'+d.punti+'</b> <span style="color:var(--gray);">(1 per vittoria, 1 per pareggio, 0 per sconfitta)</span></div>';
+    + '<b style="color:#1a8a2e">'+d.v+'V</b> <b style="color:#8a958d">'+d.n+'N</b> <b style="color:#d63030">'+d.p+'P</b> · gol '+d.gf+'–'+d.gs+'</div>';
   if (!d.classifica.length) {
     html += '<div style="text-align:center;padding:16px;color:var(--gray);font-size:13px;">Nessun gol registrato.</div>';
   } else {
@@ -1841,8 +1847,9 @@ async function getPartiteRisultati() {
     // sotto-partita, almeno per ora): per le sotto-partite si legge da 'tornei',
     // per le partite singole dalla riga stessa di 'partite'.
     var capitano = torneo ? (torneo.capitano||'') : (p.capitano||'');
+    var punti = hasRis ? _calcolaPunti((p.marcatori||[]).length, p.gol_subiti) : null;
     return { id:p.id, nome, nomePartitaRaw:p.nome_partita||'', avversario:p.avversario||'',
-      data:dataStr, dataIso:p.data_partita||'', isTorneo:!!torneo, presenti, ts, capitano,
+      data:dataStr, dataIso:p.data_partita||'', isTorneo:!!torneo, presenti, ts, capitano, punti,
       golSubiti:hasRis?p.gol_subiti:null,
       marcatori:p.marcatori||[], tempi };
   });
@@ -1864,6 +1871,7 @@ function _ricalcolaRisultato(r) {
   r.marcatori = []; var tot=0;
   (r.tempi||[]).forEach(t=>{ (t.marcatori||[]).forEach(n=>r.marcatori.push(n)); tot += (t.golSubiti||0); });
   r.golSubiti = tot;
+  r.punti = _calcolaPunti(r.marcatori.length, r.golSubiti);
 }
 function renderRisultatiBody() {
   var body=document.getElementById('risultatiBody');
@@ -1893,8 +1901,9 @@ function renderRisultatiBody() {
       var inModifica = risultatiModificaId===r.id;
       var hasRis = r.golSubiti!==null && r.golSubiti!==undefined;
       var badge = hasRis ? ('<b>'+(r.marcatori||[]).length+'</b>&nbsp;–&nbsp;<b>'+r.golSubiti+'</b>') : '<span style="color:var(--gray);font-size:12px;">nessun risultato</span>';
+      var puntiChip = hasRis ? '<div class="risultati-punti">'+r.punti+' pt</div>' : '';
       html += '<div class="risultati-item">'
-        + '<div class="risultati-item-top" data-rrow="'+idx+'"><div><div class="risultati-nome">'+r.nome+'</div><div class="risultati-data">'+(r.data||'')+'</div></div><div class="risultati-badge">'+badge+'</div></div>'
+        + '<div class="risultati-item-top" data-rrow="'+idx+'"><div><div class="risultati-nome">'+r.nome+'</div><div class="risultati-data">'+(r.data||'')+'</div></div><div class="risultati-badge-wrap"><div class="risultati-badge">'+badge+'</div>'+puntiChip+'</div></div>'
         + (aperto ? ('<div class="risultato-box" style="padding-bottom:0;"><button class="gk-tutti-btn" data-rbtn2 data-act="togglemodifica" data-idx="'+idx+'" style="margin-top:0;">✏️ Modifica dati partita</button></div>') : '')
         + (aperto && inModifica ? renderModificaBox(r, idx) : '')
         + (aperto ? renderRisultatoBoxStandalone(r, idx) : '')
@@ -1921,12 +1930,12 @@ function renderRisultatiBody() {
       else if (this.dataset.act==='add') { r.tempi=[{marcatori:[],golSubiti:0}]; _ricalcolaRisultato(r); salvaRisultatoStandalone(r); renderRisultatiBody(); }
       else if (this.dataset.act==='addtempo') { r.tempi=r.tempi||[]; r.tempi.push({marcatori:[],golSubiti:0}); salvaRisultatoStandalone(r); renderRisultatiBody(); }
       else if (this.dataset.act==='rmtempo') {
-        if ((r.tempi||[]).length<=1) { if(!confirm('Rimuovere il risultato inserito?'))return; r.tempi=[]; r.golSubiti=null; r.marcatori=[]; risultatiPickerId=null; }
+        if ((r.tempi||[]).length<=1) { if(!confirm('Rimuovere il risultato inserito?'))return; r.tempi=[]; r.golSubiti=null; r.marcatori=[]; r.punti=null; risultatiPickerId=null; }
         else { if(!confirm('Rimuovere questo tempo?'))return; r.tempi.splice(t,1); _ricalcolaRisultato(r); if(risultatiPickerId===(r.id+'|'+t))risultatiPickerId=null; }
         salvaRisultatoStandalone(r); renderRisultatiBody();
       }
       else if (this.dataset.act==='gs') { r.tempi[t].golSubiti=Math.max(0,(r.tempi[t].golSubiti||0)+ +this.dataset.d); _ricalcolaRisultato(r); salvaRisultatoStandalone(r); renderRisultatiBody(); }
-      else if (this.dataset.act==='reset') { if(!confirm('Rimuovere il risultato inserito?'))return; r.golSubiti=null; r.marcatori=[]; r.tempi=[]; risultatiPickerId=null; salvaRisultatoStandalone(r); renderRisultatiBody(); }
+      else if (this.dataset.act==='reset') { if(!confirm('Rimuovere il risultato inserito?'))return; r.golSubiti=null; r.marcatori=[]; r.tempi=[]; r.punti=null; risultatiPickerId=null; salvaRisultatoStandalone(r); renderRisultatiBody(); }
       else if (this.dataset.act==='togglepick') { var key=r.id+'|'+t; risultatiPickerId=(risultatiPickerId===key)?null:key; renderRisultatiBody(); }
       else if (this.dataset.act==='addgoal') { r.tempi[t].marcatori=r.tempi[t].marcatori||[]; r.tempi[t].marcatori.push(this.dataset.nome); _ricalcolaRisultato(r); salvaRisultatoStandalone(r); renderRisultatiBody(); }
       else if (this.dataset.act==='rmgoal') { r.tempi[t].marcatori.splice(+this.dataset.k,1); _ricalcolaRisultato(r); salvaRisultatoStandalone(r); renderRisultatiBody(); }
