@@ -1,4 +1,4 @@
-const CACHE = 'formazioni-v30';
+const CACHE = 'formazioni-v31';
 const PRECACHE = ['./index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
