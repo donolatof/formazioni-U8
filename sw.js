@@ -1,5 +1,5 @@
-const CACHE = 'formazioni-v34';
-const PRECACHE = ['./index.html', './manifest.json', './icon.svg', './logo.png', './logo-maskable.png'];
+const CACHE = 'formazioni-v35';
+const PRECACHE = ['./index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
