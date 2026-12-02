@@ -1020,6 +1020,21 @@ function _calcolaPunti(golFatti, golSubiti) {
   if (golFatti < golSubiti) return PUNTI_SCONFITTA;
   return PUNTI_PAREGGIO;
 }
+// Il punteggio non si calcola sul risultato finale della partita, ma tempo per
+// tempo: ogni singolo tempo vale come una mini-partita a sé (1 punto a chi lo
+// vince, 1 punto a testa se è pari, 0 punti a chi lo perde), e i punti dei vari
+// tempi si sommano. Per le partite salvate senza suddivisione nei tempi (dato
+// storico, un solo "tempo" sintetico con l'intero risultato) il calcolo
+// degenera in un unico confronto sul risultato finale.
+function _puntiPartita(tempi) {
+  var noi = 0, avversario = 0;
+  (tempi||[]).forEach(function(tm) {
+    var gf = (tm.marcatori||[]).length, gs = tm.golSubiti || 0;
+    noi += _calcolaPunti(gf, gs);
+    avversario += _calcolaPunti(gs, gf);
+  });
+  return { noi: noi, avversario: avversario };
+}
 async function getClassificaMarcatori() {
   const { data, error } = await sb.from('partite').select('gol_subiti,marcatori');
   if (error) throw error;
@@ -1847,7 +1862,7 @@ async function getPartiteRisultati() {
     // sotto-partita, almeno per ora): per le sotto-partite si legge da 'tornei',
     // per le partite singole dalla riga stessa di 'partite'.
     var capitano = torneo ? (torneo.capitano||'') : (p.capitano||'');
-    var punti = hasRis ? _calcolaPunti((p.marcatori||[]).length, p.gol_subiti) : null;
+    var punti = hasRis ? _puntiPartita(tempi) : null;
     return { id:p.id, nome, nomePartitaRaw:p.nome_partita||'', avversario:p.avversario||'',
       data:dataStr, dataIso:p.data_partita||'', isTorneo:!!torneo, presenti, ts, capitano, punti,
       golSubiti:hasRis?p.gol_subiti:null,
@@ -1871,7 +1886,7 @@ function _ricalcolaRisultato(r) {
   r.marcatori = []; var tot=0;
   (r.tempi||[]).forEach(t=>{ (t.marcatori||[]).forEach(n=>r.marcatori.push(n)); tot += (t.golSubiti||0); });
   r.golSubiti = tot;
-  r.punti = _calcolaPunti(r.marcatori.length, r.golSubiti);
+  r.punti = _puntiPartita(r.tempi);
 }
 function renderRisultatiBody() {
   var body=document.getElementById('risultatiBody');
@@ -1901,7 +1916,7 @@ function renderRisultatiBody() {
       var inModifica = risultatiModificaId===r.id;
       var hasRis = r.golSubiti!==null && r.golSubiti!==undefined;
       var badge = hasRis ? ('<b>'+(r.marcatori||[]).length+'</b>&nbsp;–&nbsp;<b>'+r.golSubiti+'</b>') : '<span style="color:var(--gray);font-size:12px;">nessun risultato</span>';
-      var puntiChip = hasRis ? '<div class="risultati-punti">'+r.punti+' pt</div>' : '';
+      var puntiChip = (hasRis && r.punti) ? '<div class="risultati-punti">'+r.punti.noi+' – '+r.punti.avversario+'</div>' : '';
       html += '<div class="risultati-item">'
         + '<div class="risultati-item-top" data-rrow="'+idx+'"><div><div class="risultati-nome">'+r.nome+'</div><div class="risultati-data">'+(r.data||'')+'</div></div><div class="risultati-badge-wrap"><div class="risultati-badge">'+badge+'</div>'+puntiChip+'</div></div>'
         + (aperto ? ('<div class="risultato-box" style="padding-bottom:0;"><button class="gk-tutti-btn" data-rbtn2 data-act="togglemodifica" data-idx="'+idx+'" style="margin-top:0;">✏️ Modifica dati partita</button></div>') : '')
