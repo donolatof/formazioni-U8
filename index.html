@@ -639,9 +639,13 @@ async function salvaFormazione(id, formazione, minutiGiocati, datiExtra) {
   if (tipoEvento === 'torneo') {
     await _assicuraTorneoSalvato();
     // tiene aggiornato il piano dell'intero torneo (comprese le partite non ancora
-    // generate) a ogni salvataggio, così eventuali modifiche fatte strada facendo
-    // (es. cambio avversario) restano al sicuro insieme alla partita appena salvata
-    const { error: errPiano } = await sb.from('tornei').update({ piano_partite: _buildPianoPartite() }).eq('id', torneoId);
+    // generate) e l'elenco convocati a ogni salvataggio, così eventuali modifiche
+    // fatte strada facendo (es. cambio avversario, o un convocato tolto/sostituito)
+    // restano al sicuro insieme alla partita appena salvata. Senza "presenti" qui,
+    // la riga del torneo restava congelata ai convocati del primissimo salvataggio
+    // (_assicuraTorneoSalvato scrive quella colonna una sola volta), e il Report
+    // Convocazioni per i tornei legge proprio da lì.
+    const { error: errPiano } = await sb.from('tornei').update({ piano_partite: _buildPianoPartite(), presenti: presentiEvento }).eq('id', torneoId);
     if (errPiano) throw errPiano;
   }
   const row = {
@@ -1792,18 +1796,45 @@ function renderSostituzione() {
     body.appendChild(indietro);
   }
 }
-function sostConferma(nuovo) {
+async function sostConferma(nuovo) {
   var vecchio = sostAssente;
   if (!vecchio || !nuovo || vecchio === nuovo) return;
-  sostituisciConvocato(vecchio, nuovo);
   chiudiSostituzione();
+  await sostituisciConvocato(vecchio, nuovo);
 }
-function rimuoviConferma() {
+async function rimuoviConferma() {
   var vecchio = sostAssente;
   if (!vecchio) return;
   if (!confirm(vecchio + ' verrà rimosso dai convocati. Nei tempi in cui era in campo subentrerà chi era in panchina in quel tempo (se qualcuno era disponibile), altrimenti si gioca in meno in quei tempi. Continuare?')) return;
-  rimuoviSenzaSostituto(vecchio);
   chiudiSostituzione();
+  await rimuoviSenzaSostituto(vecchio);
+}
+// Scrive subito su Supabase l'elenco convocati appena corretto, invece di aspettare
+// che l'utente ripassi a mano da ogni sotto-partita e prema di nuovo "Salva
+// partita": per ciascuna sotto-partita GIÀ salvata in precedenza (ps.salvata) si
+// riscrivono solo i convocati e la formazione (nessun altro campo), e per un
+// torneo anche l'elenco convocati del torneo stesso — da lì legge il Report
+// Convocazioni, e prima di questa funzione restava congelato ai convocati del
+// primissimo salvataggio del torneo, qualunque modifica si facesse dopo. Una
+// sotto-partita non ancora salvata resta invece solo in memoria, come sempre,
+// finché non si preme "Salva partita" la prima volta.
+async function _persistiModificaConvocati() {
+  try {
+    if (tipoEvento === 'torneo' && torneoPersistito && torneoId) {
+      const { error: errT } = await sb.from('tornei').update({ presenti: presentiEvento }).eq('id', torneoId);
+      if (errT) throw errT;
+    }
+    for (var i = 0; i < partiteState.length; i++) {
+      var ps = partiteState[i];
+      if (!ps || !ps.salvata || !ps.id) continue;
+      const { error: errP } = await sb.from('partite').update({ presenti: presentiEvento }).eq('id', ps.id);
+      if (errP) throw errP;
+      const { error: errF } = await sb.from('formazioni').update({ segmenti: ps.formazione, minuti_giocati: ps.minutiGiocati }).eq('partita_id', ps.id);
+      if (errF) throw errF;
+    }
+  } catch (e) {
+    alert('La modifica è stata applicata, ma il salvataggio automatico su Supabase non è riuscito: premi di nuovo "💾 Salva partita" per essere sicuro che resti. Dettaglio: ' + (e.message || e));
+  }
 }
 // Rimuove un convocato assente senza un sostituto: lo toglie da presentiEvento
 // e da ogni tempo/sotto-partita già generato. Dove giocava in campo, promuove
@@ -1812,7 +1843,7 @@ function rimuoviConferma() {
 // quel punto nella stessa partita (a parità, il primo trovato); se in quel
 // tempo non c'era nessuno in panchina, si gioca in meno in quel tempo. Gli
 // altri tempi/giocatori non toccati dalla rimozione restano invariati.
-function rimuoviSenzaSostituto(vecchio) {
+async function rimuoviSenzaSostituto(vecchio) {
   presentiEvento = presentiEvento.filter(function(n) { return n !== vecchio; });
   partiteState.forEach(function(ps) {
     if (!ps.formazione || !ps.formazione.length) return;
@@ -1846,8 +1877,10 @@ function rimuoviSenzaSostituto(vecchio) {
   });
   selectedFieldPlayer = null;
   if (document.getElementById('gameArea').style.display !== 'none') { renderSegmento(); renderSegDots(); }
+  showLoading('Aggiorno i convocati...');
+  try { await _persistiModificaConvocati(); } finally { hideLoading(); }
 }
-function sostituisciConvocato(vecchio, nuovo) {
+async function sostituisciConvocato(vecchio, nuovo) {
   presentiEvento = presentiEvento.map(function(n) { return n === vecchio ? nuovo : n; });
   partiteState.forEach(function(ps) {
     if (!ps.formazione || !ps.formazione.length) return;
@@ -1865,6 +1898,8 @@ function sostituisciConvocato(vecchio, nuovo) {
   });
   selectedFieldPlayer = null;
   if (document.getElementById('gameArea').style.display !== 'none') { renderSegmento(); renderSegDots(); }
+  showLoading('Aggiorno i convocati...');
+  try { await _persistiModificaConvocati(); } finally { hideLoading(); }
 }
 // Nome da mostrare per una partita singola (non torneo): se ci sono sia il nome
 // scritto dall'utente sia l'avversario, li concatena ("Amichevole vs Real Madrid");
