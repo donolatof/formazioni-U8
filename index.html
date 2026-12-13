@@ -555,13 +555,13 @@ async function getEventiSalvati() {
   ]);
   const eventi = [];
   (torneiData || []).forEach(t => {
-    eventi.push({ id:t.id, nome:t.nome, data:fmtData(t.data), nPartite:t.n_partite,
+    eventi.push({ id:t.id, nome:t.nome, data:fmtData(t.data), dataIso:t.data||null, nPartite:t.n_partite,
       segmenti:t.segmenti, durata:t.durata_tempo, tipo:'torneo', formato:t.formato||5,
       portiere:t.portiere||null, presenti:t.presenti||[], pianoPartite:t.piano_partite||[] });
   });
   (partiteData || []).forEach(p => {
     if (/^T\d+_\d+$/.test(p.id)) return;
-    eventi.push({ id:p.id, nome:p.nome_partita||'Partita', data:fmtData(p.data_partita),
+    eventi.push({ id:p.id, nome:p.nome_partita||'Partita', data:fmtData(p.data_partita), dataIso:p.data_partita||null,
       nPartite:1, segmenti:p.segmenti, durata:p.durata_segmento, tipo:'partita', formato:p.formato||5,
       presenti:p.presenti||[], portiere:p.portiere||null, avversario:p.avversario||'',
       golSubiti:(p.gol_subiti===null||p.gol_subiti===undefined)?null:p.gol_subiti,
@@ -1207,13 +1207,26 @@ async function caricaStorico() {
 
 async function ripristinaEvento(ev) {
   showLoading('Caricamento...');
-  cfgNome=ev.nome; cfgData=ev.data; tipoEvento=ev.tipo;
+  // ev.nome, per una partita singola già salvata, può già contenere "vs Avversario"
+  // concatenato da un salvataggio precedente: lo togliamo qui per riproporre nel
+  // campo "Nome partita" solo la parte scritta a mano, altrimenti risalvando si
+  // otterrebbe una doppia concatenazione ("Campionato vs Foo vs Foo").
+  var nomeGrezzo = _spogliaAvversarioDalNome(ev.nome, ev.avversario);
+  cfgNome=nomeGrezzo; cfgData=ev.dataIso||''; tipoEvento=ev.tipo;
   cfgTempi=parseInt(ev.segmenti)||4; cfgDurata=parseInt(ev.durata)||15; cfgNPartite=parseInt(ev.nPartite)||1;
   cfgFormato=parseInt(ev.formato)||5; setFormato(cfgFormato);
   presentiEvento=ev.presenti||[];
-  document.getElementById('nomeEvento').value=ev.nome;
+  document.getElementById('nomeEvento').value=nomeGrezzo;
   document.getElementById('numTempi').value=cfgTempi;
   document.getElementById('durataT').value=cfgDurata;
+  // Fondamentale: il campo "Data" (#dataEvento) resta sempre a schermo e viene
+  // riletto ogni volta che si preme "Salva partita" (vedi salvaPartita), qualunque
+  // partita/torneo si stia salvando in quel momento. Se qui non lo si riporta alla
+  // data originale dell'evento ripristinato, resta quello lasciato da un'altra
+  // sessione (window.onload lo inizializza alla data odierna): risalvando un
+  // evento riaperto da "Recupera evento salvato" la sua data verrebbe silenziosamente
+  // sovrascritta con la data odierna invece di restare quella giusta.
+  document.getElementById('dataEvento').value = ev.dataIso || '';
   try {
     if (ev.tipo === 'torneo') {
       torneoId = ev.id; cfgPortiere = null;
@@ -1905,10 +1918,28 @@ async function sostituisciConvocato(vecchio, nuovo) {
 // scritto dall'utente sia l'avversario, li concatena ("Amichevole vs Real Madrid");
 // altrimenti usa quello disponibile, o "Partita" se non c'è nessuno dei due.
 function _nomeVisualePartitaSingola(nome, avversario) {
+  // Stessa guardia di _nomeConAvversarioSalvato qui sotto: se "nome" contiene già
+  // un "vs" (tipicamente perché arriva da ripristinaEvento con un nome già
+  // concatenato in un salvataggio precedente), non va concatenato di nuovo,
+  // altrimenti si ottiene "Campionato vs Folgore Caratese vs Folgore Caratese".
+  if (nome && /\bvs\b/i.test(nome)) return nome;
   if (nome && avversario) return nome + ' vs ' + avversario;
   if (nome) return nome;
   if (avversario) return 'vs ' + avversario;
   return 'Partita';
+}
+// Toglie da "nome" un suffisso " vs <avversario>" già presente (confronto senza
+// maiuscole/minuscole): serve quando si ripropone nel campo "Nome partita" un
+// nome che un salvataggio precedente aveva già concatenato con l'avversario, per
+// mostrare/riusare solo la parte "grezza" scritta dall'utente, invece di
+// rischiare una doppia concatenazione al prossimo salvataggio.
+function _spogliaAvversarioDalNome(nome, avversario) {
+  if (!nome || !avversario) return nome || '';
+  var suffisso = ' vs ' + avversario, ni = nome.toLowerCase(), si = suffisso.toLowerCase();
+  if (ni.length > si.length && ni.slice(ni.length - si.length) === si) {
+    return nome.slice(0, nome.length - suffisso.length);
+  }
+  return nome;
 }
 // Nome da mostrare per una riga già salvata (colonna nome_partita + avversario),
 // usata ovunque si elenchino partite già concluse (Risultati, Recupera evento
